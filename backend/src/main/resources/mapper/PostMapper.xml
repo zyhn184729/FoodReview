@@ -1,0 +1,261 @@
+<?xml version="1.0" encoding="UTF-8" ?><!-- XML 声明：文档版本 1.0，字符编码 UTF-8 -->
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd"><!-- 引入 MyBatis Mapper DTD 约束，用于校验标签合法性 -->
+<!-- MyBatis 映射文件根标签：namespace 绑定 PostMapper 接口的全限定类名 -->
+<mapper namespace="com.cumt.foodreview.mapper.PostMapper">
+
+    <!-- 定义可复用的 SQL 片段：帖子公共查询列，供各 select 语句通过 include 引用 -->
+    <sql id="postColumns">
+        <!-- 帖子基础字段：主键、作者 id、商家 id、标题、正文、评分，images 起别名为 images_json -->
+        p.pid, p.uid, p.sid, p.title, p.content, p.rating, p.images AS images_json,
+        <!-- 逻辑删除标记、站长精选标记、记录创建时间、记录最后更新时间 -->
+        p.deleted, p.featured, p.created_at, p.updated_at,
+        <!-- 作者信息：昵称别名 author_name、头像别名 author_avatar、账号状态别名 author_status -->
+        u.nickname AS author_name, u.avatar AS author_avatar, u.status AS author_status,
+        <!-- 关联商家名称，别名 merchant_name（帖子可能未关联商家，故外层使用左连接） -->
+        m.name AS merchant_name,
+        <!-- 子查询统计该帖子下未删除的评论条数，别名 comment_count -->
+        (SELECT COUNT(*) FROM comment c WHERE c.pid = p.pid AND c.deleted = 0) AS comment_count
+    </sql><!-- 公共列片段定义结束 -->
+
+    <!-- 查询帖子信息流列表（分页由 PageHelper 插件在外层完成），返回 PostVO -->
+    <select id="selectFeed" resultType="com.cumt.foodreview.dto.PostVO">
+        <!-- 引用公共列片段，避免重复列出查询字段 -->
+        SELECT <include refid="postColumns"/>
+        <!-- 主表：帖子表，别名 p -->
+        FROM post p
+        <!-- 内连接用户表：只保留作者存在的帖子，并取出作者昵称等信息 -->
+        JOIN app_user u ON p.uid = u.uid
+        <!-- 左连接商家表：帖子未关联商家时商家相关字段为 NULL -->
+        LEFT JOIN merchant m ON p.sid = m.sid
+        <!-- 动态拼接 WHERE 过滤条件 -->
+        WHERE
+        <!-- 根据 includeDeleted 参数决定是否过滤已删除帖子 -->
+        <choose>
+            <!-- 后台查询场景：includeDeleted 为 true 时不过滤删除标记（1 = 1 恒真） -->
+            <when test="includeDeleted">1 = 1</when>
+            <!-- 前台查询场景：只返回未删除的帖子 -->
+            <otherwise>p.deleted = 0</otherwise>
+        </choose>
+        <!-- 按商家过滤：传入 sid 时追加该条件 -->
+        <if test="sid != null">
+            AND p.sid = #{sid} <!-- 精确匹配商家 id -->
+        </if>
+        <!-- 按作者过滤：传入 uid 时追加该条件 -->
+        <if test="uid != null">
+            AND p.uid = #{uid} <!-- 精确匹配作者用户 id -->
+        </if>
+        <!-- 按关键词过滤：关键词非空时追加模糊匹配条件 -->
+        <if test="keyword != null and keyword != ''">
+            <!-- 标题模糊匹配关键词，前后用百分号包裹 -->
+            AND (p.title LIKE CONCAT('%', #{keyword}, '%')
+                 <!-- 或正文模糊匹配关键词 -->
+                 OR p.content LIKE CONCAT('%', #{keyword}, '%')
+                 <!-- 或商家名称模糊匹配关键词，三者满足其一即可 -->
+                 OR m.name LIKE CONCAT('%', #{keyword}, '%'))
+        </if>
+        <!-- 按站长精选过滤：featured 为 true/false 时只查询对应状态的帖子 -->
+        <if test="featured != null">
+            AND p.featured = #{featured}
+        </if>
+        <!-- 根据排序参数动态拼接 ORDER BY 子句 -->
+        <choose>
+            <!-- 排序 oldest：按创建时间升序，同一时间按主键升序保证稳定排序 -->
+            <when test="sort == 'oldest'">
+                ORDER BY p.created_at ASC, p.pid ASC
+            </when>
+            <!-- 排序 rating：评分高者在前，同分按创建时间、主键倒序 -->
+            <when test="sort == 'rating'">
+                ORDER BY p.rating DESC, p.created_at DESC, p.pid DESC
+            </when>
+            <!-- 排序 hot：评论数多者在前，同数量按创建时间倒序 -->
+            <when test="sort == 'hot'">
+                ORDER BY comment_count DESC, p.created_at DESC
+            </when>
+            <!-- 排序 pid：后台场景按主键升序排列 -->
+            <when test="sort == 'pid'">
+                ORDER BY p.pid ASC
+            </when>
+            <!-- 默认排序 newest：按创建时间倒序，最新帖子在前 -->
+            <otherwise>
+                ORDER BY p.created_at DESC, p.pid DESC
+            </otherwise>
+        </choose>
+    </select><!-- selectFeed 查询结束 -->
+
+    <!-- 按主键查询单个帖子详情，返回 PostVO（包含作者与商家信息） -->
+    <select id="selectByPid" resultType="com.cumt.foodreview.dto.PostVO">
+        <!-- 引用公共列片段 -->
+        SELECT <include refid="postColumns"/>
+        <!-- 主表：帖子表 -->
+        FROM post p
+        <!-- 内连接用户表，取出作者信息 -->
+        JOIN app_user u ON p.uid = u.uid
+        <!-- 左连接商家表，取出商家名称 -->
+        LEFT JOIN merchant m ON p.sid = m.sid
+        <!-- 按帖子主键精确查询（是否已删除由业务层判断） -->
+        WHERE p.pid = #{pid}
+    </select><!-- selectByPid 查询结束 -->
+
+    <!-- 按主键查询帖子实体（原始表字段，images 保持 JSON 字符串），用于业务层校验 -->
+    <select id="findEntityById" resultType="com.cumt.foodreview.entity.Post">
+        <!-- 查询帖子表全部字段，images 不做别名处理 -->
+        SELECT pid, uid, sid, title, content, rating, images, deleted, featured, created_at, updated_at
+        <!-- 数据来源：帖子表 -->
+        FROM post
+        <!-- 按主键精确匹配 -->
+        WHERE pid = #{pid}
+    </select><!-- findEntityById 查询结束 -->
+
+    <!-- 插入新帖子：useGeneratedKeys 让自增主键回写到实体的 pid 字段 -->
+    <insert id="insert" parameterType="com.cumt.foodreview.entity.Post"
+            useGeneratedKeys="true" keyProperty="pid">
+        <!-- 指定插入的列：作者、商家、标题、正文、评分、图片 JSON、删除标记、精选标记 -->
+        INSERT INTO post (uid, sid, title, content, rating, images, deleted, featured)
+        <!-- 插入值：新帖删除标记与精选标记均为 0 -->
+        VALUES (#{uid}, #{sid}, #{title}, #{content}, #{rating}, #{images}, 0, 0)
+    </insert><!-- insert 语句结束 -->
+
+    <!-- 用户修改自己的帖子：附带 uid 条件，防止越权修改他人帖子；不修改精选标记 -->
+    <update id="updateOwn" parameterType="com.cumt.foodreview.entity.Post">
+        UPDATE post
+        SET sid = #{sid},
+            title = #{title},
+            content = #{content},
+            rating = #{rating},
+            images = #{images},
+            updated_at = NOW()
+        WHERE pid = #{pid} AND uid = #{uid} AND deleted = 0
+    </update><!-- updateOwn 语句结束 -->
+
+    <!-- 管理员设置/取消站长精选 -->
+    <update id="updateFeatured">
+        UPDATE post SET featured = #{featured}, updated_at = NOW()
+        WHERE pid = #{pid} AND deleted = 0
+    </update><!-- updateFeatured 语句结束 -->
+
+    <!-- 管理员逻辑删除帖子：仅更新删除标记为 1，不物理删除数据 -->
+    <update id="softDelete">
+        <!-- 将删除标记置 1，同时刷新更新时间 -->
+        UPDATE post SET deleted = 1, updated_at = NOW()
+        <!-- 附加 deleted = 0 条件，避免重复处理已删除的帖子 -->
+        WHERE pid = #{pid} AND deleted = 0
+    </update><!-- softDelete 语句结束 -->
+
+    <!-- 用户删除自己的帖子：附带 uid 条件，防止越权删除他人帖子 -->
+    <update id="softDeleteOwn">
+        <!-- 将删除标记置 1，同时刷新更新时间 -->
+        UPDATE post SET deleted = 1, updated_at = NOW()
+        <!-- 同时匹配帖子主键与作者 uid，且只处理未删除的帖子 -->
+        WHERE pid = #{pid} AND uid = #{uid} AND deleted = 0
+    </update><!-- softDeleteOwn 语句结束 -->
+
+    <!-- 解除帖子与商家的关联：将商家外键置为 NULL -->
+    <update id="unlinkMerchant">
+        <!-- 将 sid 置空并刷新更新时间 -->
+        UPDATE post SET sid = NULL, updated_at = NOW()
+        <!-- 仅处理存在且未删除的帖子 -->
+        WHERE pid = #{pid} AND deleted = 0
+    </update><!-- unlinkMerchant 语句结束 -->
+
+    <!-- 更新帖子关联的商家：将商家外键改为指定值 -->
+    <update id="updateMerchant">
+        <!-- 将 sid 更新为新商家 id 并刷新更新时间 -->
+        UPDATE post SET sid = #{sid}, updated_at = NOW()
+        <!-- 仅处理存在且未删除的帖子 -->
+        WHERE pid = #{pid} AND deleted = 0
+    </update><!-- updateMerchant 语句结束 -->
+
+    <!-- 统计当前有效（未删除）的帖子总数 -->
+    <select id="countActive" resultType="long">
+        <!-- 统计 post 表中删除标记为 0 的记录数 -->
+        SELECT COUNT(*) FROM post WHERE deleted = 0
+    </select><!-- countActive 查询结束 -->
+
+    <!-- 统计今天新发布的帖子数量 -->
+    <select id="countToday" resultType="long">
+        <!-- 统计帖子表记录数 -->
+        SELECT COUNT(*) FROM post
+        <!-- 条件：未删除且创建日期等于当前日期 -->
+        WHERE deleted = 0 AND DATE(created_at) = CURDATE()
+    </select><!-- countToday 查询结束 -->
+
+    <!-- 统计指定用户发布的未删除帖子数量 -->
+    <select id="countByUid" resultType="long">
+        <!-- 按作者 uid 统计删除标记为 0 的帖子数 -->
+        SELECT COUNT(*) FROM post WHERE uid = #{uid} AND deleted = 0
+    </select><!-- countByUid 查询结束 -->
+
+    <!-- 查询最近的帖子列表（后台仪表盘用）：按创建时间倒序取前 N 条 -->
+    <select id="selectRecent" resultType="com.cumt.foodreview.dto.PostVO">
+        <!-- 引用公共列片段 -->
+        SELECT <include refid="postColumns"/>
+        <!-- 主表：帖子表 -->
+        FROM post p
+        <!-- 内连接用户表，取出作者信息 -->
+        JOIN app_user u ON p.uid = u.uid
+        <!-- 左连接商家表，取出商家名称 -->
+        LEFT JOIN merchant m ON p.sid = m.sid
+        <!-- 仅查询未删除的帖子 -->
+        WHERE p.deleted = 0
+        <!-- 按创建时间倒序，最新的排在最前面 -->
+        ORDER BY p.created_at DESC, p.pid DESC
+        <!-- 只取前 limit 条，limit 由调用方传入 -->
+        LIMIT #{limit}
+    </select><!-- selectRecent 查询结束 -->
+
+    <!-- 查询全部帖子用于 Excel 导出（不分页），支持关键词过滤 -->
+    <select id="selectAllForExport" resultType="com.cumt.foodreview.dto.PostVO">
+        <!-- 引用公共列片段 -->
+        SELECT <include refid="postColumns"/>
+        <!-- 主表：帖子表 -->
+        FROM post p
+        <!-- 内连接用户表，取出作者信息 -->
+        JOIN app_user u ON p.uid = u.uid
+        <!-- 左连接商家表，取出商家名称 -->
+        LEFT JOIN merchant m ON p.sid = m.sid
+        <!-- 仅导出未删除的帖子 -->
+        WHERE p.deleted = 0
+        <!-- 关键词非空时追加模糊匹配过滤 -->
+        <if test="keyword != null and keyword != ''">
+            <!-- 标题模糊匹配关键词 -->
+            AND (p.title LIKE CONCAT('%', #{keyword}, '%')
+                 <!-- 或正文模糊匹配关键词 -->
+                 OR p.content LIKE CONCAT('%', #{keyword}, '%')
+                 <!-- 或商家名称模糊匹配关键词 -->
+                 OR m.name LIKE CONCAT('%', #{keyword}, '%'))
+        </if>
+        <!-- 导出结果按主键升序排列，保证输出顺序稳定 -->
+        ORDER BY p.pid ASC
+    </select><!-- selectAllForExport 查询结束 -->
+
+    <!-- 统计最近若干天每日的发帖数量趋势，返回日期与数量列表 -->
+    <select id="selectPostTrend" resultType="com.cumt.foodreview.dto.DailyCount">
+        <!-- 将创建时间格式化为 yyyy-MM-dd 作为日期列，COUNT 作为数量列 -->
+        SELECT DATE_FORMAT(DATE(created_at), '%Y-%m-%d') AS date, COUNT(*) AS count
+        <!-- 数据来源：帖子表 -->
+        FROM post
+        <!-- 仅统计未删除的帖子 -->
+        WHERE deleted = 0
+          <!-- 时间范围：当前日期往前推 days 天（含当天） -->
+          AND created_at >= DATE_SUB(CURDATE(), INTERVAL #{days} DAY)
+        <!-- 按格式化后的日期分组统计 -->
+        GROUP BY DATE_FORMAT(DATE(created_at), '%Y-%m-%d')
+        <!-- 按日期升序输出，便于前端绘制趋势图 -->
+        ORDER BY DATE_FORMAT(DATE(created_at), '%Y-%m-%d') ASC
+    </select><!-- selectPostTrend 查询结束 -->
+
+    <!-- 统计各评分档位的帖子数量分布（1 到 5 分） -->
+    <select id="selectRatingDistribution" resultType="com.cumt.foodreview.dto.RatingCount">
+        <!-- 查询评分值与对应帖子数量 -->
+        SELECT rating, COUNT(*) AS count
+        <!-- 数据来源：帖子表 -->
+        FROM post
+        <!-- 仅统计未删除的帖子 -->
+        WHERE deleted = 0
+        <!-- 按评分分组 -->
+        GROUP BY rating
+        <!-- 按评分升序输出 -->
+        ORDER BY rating ASC
+    </select><!-- selectRatingDistribution 查询结束 -->
+
+</mapper><!-- mapper 根标签结束 -->

@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="UTF-8" ?> <!-- XML 声明：指定文档版本 1.0、编码为 UTF-8 -->
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd"> <!-- 引入 MyBatis Mapper 3.0 的 DTD 约束，用于校验标签书写是否合法 -->
+<mapper namespace="com.cumt.foodreview.mapper.MerchantMapper"> <!-- Mapper 根标签：namespace 必须与 MerchantMapper 接口的全限定名一致，MyBatis 据此将 SQL 语句绑定到接口方法 -->
+
+    <sql id="merchantSelect"> <!-- 公共 SQL 片段：商家查询主体（含评分与帖子数统计），供其他语句通过 include 复用 -->
+        SELECT m.sid, m.name, m.image, m.description, m.category, m.created_at, m.updated_at, <!-- 查询商家表 m 的基础字段：主键、名称、图片、简介、分类、创建时间、更新时间 -->
+               COALESCE(r.avg_rating, 0) AS avg_rating, <!-- 平均评分：无统计结果时用 0 兜底，别名为 avg_rating 映射到 MerchantVO -->
+               COALESCE(r.post_count, 0) AS post_count <!-- 帖子数量：无统计结果时用 0 兜底，别名为 post_count 映射到 MerchantVO -->
+        FROM merchant m <!-- 查询 merchant 表并取别名 m -->
+        LEFT JOIN ( <!-- 左连接统计子查询 r：保证没有帖子的商家也能查询出来（统计值由 COALESCE 兜底为 0） -->
+            SELECT sid, ROUND(AVG(rating), 1) AS avg_rating, COUNT(*) AS post_count <!-- 按商家聚合：评分取平均值并保留 1 位小数，同时统计帖子条数 -->
+            FROM post <!-- 统计的数据来源为 post 表 -->
+            WHERE deleted = 0 AND sid IS NOT NULL <!-- 过滤条件：排除已逻辑删除的帖子，且只统计已关联商家的帖子 -->
+            GROUP BY sid <!-- 按商家 id 分组，得到每个商家的评分与帖子数 -->
+        ) r ON r.sid = m.sid <!-- 子查询别名为 r，按 sid 与商家表关联 -->
+    </sql> <!-- SQL 片段定义结束 -->
+
+    <select id="selectList" resultType="com.cumt.foodreview.dto.MerchantVO"> <!-- 商家列表查询（支持关键字与排序）：id 对应接口方法 selectList，结果映射为 MerchantVO -->
+        <include refid="merchantSelect"/> <!-- 引用 merchantSelect 片段，复用商家查询主体 SQL -->
+        <if test="keyword != null and keyword != ''"> <!-- 动态 SQL：当关键字 keyword 非空时追加模糊搜索条件 -->
+            WHERE m.name LIKE CONCAT('%', #{keyword}, '%') <!-- 匹配条件一：商家名称包含关键字 -->
+               OR m.category LIKE CONCAT('%', #{keyword}, '%') <!-- 匹配条件二：商家分类包含关键字（与名称为 OR 关系） -->
+        </if> <!-- if 动态标签结束 -->
+        <choose> <!-- 动态 SQL 分支选择：根据 sort 参数决定排序规则（类似 switch） -->
+            <when test="sort == 'rating'"> <!-- 当 sort 为 rating 时：按评分排序 -->
+                ORDER BY avg_rating DESC, post_count DESC, m.sid ASC <!-- 评分降序优先，评分相同按帖子数降序，再按商家 id 升序保证顺序稳定 -->
+            </when> <!-- when 分支结束 -->
+            <when test="sort == 'name'"> <!-- 当 sort 为 name 时：按名称排序 -->
+                ORDER BY CONVERT(m.name USING gbk) ASC, m.sid ASC <!-- 将名称转换为 GBK 编码后升序排序（使中文按拼音排序），再按商家 id 升序兜底 -->
+            </when> <!-- when 分支结束 -->
+            <otherwise> <!-- 其他情况（默认）：按默认顺序排序 -->
+                ORDER BY m.sid ASC <!-- 按商家 id 升序排序，即按录入先后展示 -->
+            </otherwise> <!-- otherwise 分支结束 -->
+        </choose> <!-- choose 动态标签结束 -->
+    </select> <!-- select 语句结束 -->
+
+    <select id="selectVOById" resultType="com.cumt.foodreview.dto.MerchantVO"> <!-- 按主键查询商家视图对象：id 对应接口方法 selectVOById，结果映射为 MerchantVO -->
+        <include refid="merchantSelect"/> <!-- 引用 merchantSelect 片段，复用商家查询主体 SQL -->
+        WHERE m.sid = #{sid} <!-- 过滤条件：商家主键 sid 等于入参 sid -->
+    </select> <!-- select 语句结束 -->
+
+    <select id="findById" resultType="com.cumt.foodreview.entity.Merchant"> <!-- 按主键查询商家实体：id 对应接口方法 findById，resultType 指定结果映射为 Merchant 实体 -->
+        SELECT sid, name, image, description, category, created_at, updated_at <!-- 查询商家的全部基础字段 -->
+        FROM merchant <!-- 查询的数据表为 merchant -->
+        WHERE sid = #{sid} <!-- 过滤条件：商家主键 sid 等于入参 sid -->
+    </select> <!-- select 语句结束 -->
+
+    <select id="selectOptions" resultType="com.cumt.foodreview.dto.MerchantVO"> <!-- 商家下拉选项查询（带条数限制）：id 对应接口方法 selectOptions，结果映射为 MerchantVO -->
+        <include refid="merchantSelect"/> <!-- 引用 merchantSelect 片段，复用商家查询主体 SQL -->
+        <if test="keyword != null and keyword != ''"> <!-- 动态 SQL：当关键字 keyword 非空时追加模糊搜索条件 -->
+            WHERE m.name LIKE CONCAT('%', #{keyword}, '%') <!-- 匹配条件一：商家名称包含关键字 -->
+               OR m.category LIKE CONCAT('%', #{keyword}, '%') <!-- 匹配条件二：商家分类包含关键字（与名称为 OR 关系） -->
+        </if> <!-- if 动态标签结束 -->
+        ORDER BY CONVERT(m.name USING gbk) ASC, m.sid ASC <!-- 将名称转换为 GBK 编码后升序排序（使中文按拼音排序），再按商家 id 升序兜底 -->
+        LIMIT #{limit} <!-- 限制返回条数，用于下拉框快速加载 -->
+    </select> <!-- select 语句结束 -->
+
+    <select id="selectTopRated" resultType="com.cumt.foodreview.dto.MerchantVO"> <!-- 查询评分最高的商家列表：id 对应接口方法 selectTopRated，结果映射为 MerchantVO -->
+        <include refid="merchantSelect"/> <!-- 引用 merchantSelect 片段，复用商家查询主体 SQL -->
+        ORDER BY avg_rating DESC, post_count DESC, m.sid ASC <!-- 评分降序优先，评分相同按帖子数降序，再按商家 id 升序保证顺序稳定 -->
+        LIMIT #{limit} <!-- 限制返回条数，用于首页热门商家展示 -->
+    </select> <!-- select 语句结束 -->
+
+    <insert id="insert" parameterType="com.cumt.foodreview.entity.Merchant" useGeneratedKeys="true" keyProperty="sid"> <!-- 新增商家：id 对应接口方法 insert，parameterType 指定入参类型，并开启自增主键回填 -->
+        INSERT INTO merchant (name, image, description, category) <!-- 向 merchant 表插入记录，指定列：名称、图片、简介、分类 -->
+        VALUES (#{name}, #{image}, #{description}, #{category}) <!-- 插入对应值；#{} 为预编译占位符，可防止 SQL 注入 -->
+    </insert> <!-- insert 语句结束 -->
+
+    <update id="update" parameterType="com.cumt.foodreview.entity.Merchant"> <!-- 更新商家信息：id 对应接口方法 update，parameterType 指定入参类型 -->
+        UPDATE merchant <!-- 更新的数据表为 merchant -->
+        SET name = #{name}, <!-- 将商家名称更新为入参 name -->
+            image = #{image}, <!-- 将商家图片更新为入参 image -->
+            description = #{description}, <!-- 将商家简介更新为入参 description -->
+            category = #{category}, <!-- 将商家分类更新为入参 category -->
+            updated_at = NOW() <!-- 更新时间由数据库函数 NOW() 自动写入当前时间 -->
+        WHERE sid = #{sid} <!-- 过滤条件：按商家主键 sid 定位要更新的记录 -->
+    </update> <!-- update 语句结束 -->
+
+    <delete id="deleteById"> <!-- 按主键物理删除商家：id 对应接口方法 deleteById -->
+        DELETE FROM merchant WHERE sid = #{sid} <!-- 从 merchant 表中删除 sid 等于入参的记录（物理删除，不可恢复） -->
+    </delete> <!-- delete 语句结束 -->
+
+    <select id="countAll" resultType="long"> <!-- 统计商家总数：id 对应接口方法 countAll，结果类型为 long -->
+        SELECT COUNT(*) FROM merchant <!-- 统计 merchant 表中的记录总数 -->
+    </select> <!-- select 语句结束 -->
+
+    <select id="countByName" resultType="long"> <!-- 按名称统计商家数量（用于校验重名）：id 对应接口方法 countByName，结果类型为 long -->
+        SELECT COUNT(*) FROM merchant <!-- 统计 merchant 表中的记录数 -->
+        WHERE name = #{name} <!-- 过滤条件：商家名称精确等于入参 name -->
+        <if test="excludeSid != null"> <!-- 动态 SQL：当需要排除某个商家（如编辑时的自身）时才追加该条件 -->
+            AND sid != #{excludeSid} <!-- 排除指定商家 id，保证编辑保存时不会把自身算作重名 -->
+        </if> <!-- if 动态标签结束 -->
+    </select> <!-- select 语句结束 -->
+
+</mapper> <!-- mapper 根标签结束，XML 文档到此结束 -->

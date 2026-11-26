@@ -1,0 +1,97 @@
+# ==================== 服务器配置 ====================
+server:                                    # Spring Boot 内置 Web 服务器（默认 Tomcat）配置
+  port: ${SERVER_PORT:8080}                # 监听端口：优先读取环境变量 SERVER_PORT，未设置时默认 8080
+  servlet:                                 # Servlet 容器相关配置
+    encoding:                              # 请求/响应字符编码配置
+      charset: UTF-8                       # 统一使用 UTF-8 字符集，避免中文乱码
+      force: true                          # 强制请求和响应都使用上述字符集（覆盖请求头中的编码）
+  compression:                             # HTTP 响应压缩配置（节省带宽、加快传输）
+    enabled: true                          # 总开关：开启响应压缩
+    mime-types: text/html,text/css,application/javascript,application/json,image/svg+xml  # 仅对这些 MIME 类型的响应内容进行压缩
+  forward-headers-strategy: framework      # 依据 X-Forwarded-* 请求头还原真实的协议/地址/端口（适配 Nginx 等反向代理部署）
+
+# ==================== Spring 框架配置 ====================
+spring:                                    # Spring Boot 核心配置根节点
+  application:                             # 应用自身信息配置
+    name: comment-together                 # 应用名称（用于日志、监控、服务注册等场景的标识）
+  datasource:                              # 数据库连接池配置（Spring Boot 默认 HikariCP）
+    driver-class-name: com.mysql.cj.jdbc.Driver  # 指定 MySQL 8.x 的 JDBC 驱动类
+    url: jdbc:mysql://${DB_HOST:localhost}:${DB_PORT:3306}/${DB_NAME:comment_together}?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true&createDatabaseIfNotExist=true  # 数据库连接 URL：主机/端口/库名可用环境变量覆盖；使用 UTF-8 编码、东八区时区、关闭 SSL、允许公钥检索、库不存在时自动创建
+    username: ${DB_USER:root}              # 数据库用户名：可用环境变量 DB_USER 覆盖，默认 root
+    password: ${DB_PASSWORD:123456}        # 数据库密码：可用环境变量 DB_PASSWORD 覆盖（默认值仅供本地开发，生产环境务必修改）
+    hikari:                                # HikariCP 连接池的细项参数
+      maximum-pool-size: 10                # 连接池允许的最大连接数
+      minimum-idle: 2                      # 连接池中保持的最小空闲连接数
+      connection-timeout: 10000            # 从连接池获取连接的最长等待时间（毫秒），超时抛异常
+  servlet:                                 # Servlet 相关配置
+    multipart:                             # 文件上传（multipart/form-data）大小限制
+      max-file-size: 10MB                  # 单个上传文件的最大体积
+      max-request-size: 50MB               # 单次请求（可包含多个文件）的总大小上限
+  jackson:                                 # Jackson（JSON 序列化/反序列化）配置
+    time-zone: Asia/Shanghai               # 日期时间序列化/反序列化使用的时区
+    default-property-inclusion: non_null   # 序列化时忽略值为 null 的属性，精简响应体
+  cache:                                   # Spring Cache 缓存抽象配置
+    type: ${CACHE_TYPE:caffeine}           # 缓存实现类型：默认 Caffeine 本地缓存，可用环境变量切换（如 redis）
+    caffeine:                              # Caffeine 本地缓存的具体参数
+      spec: maximumSize=1000,expireAfterWrite=120s  # 缓存策略：最多缓存 1000 条记录，写入后 120 秒过期
+  data:                                    # Spring Data 相关配置
+    redis:                                 # Redis 连接配置（配合 redis profile 或分布式缓存使用）
+      host: ${REDIS_HOST:localhost}        # Redis 服务器地址：可用环境变量 REDIS_HOST 覆盖
+      port: ${REDIS_PORT:6379}             # Redis 服务器端口：可用环境变量 REDIS_PORT 覆盖，默认 6379
+      password: ${REDIS_PASSWORD:}         # Redis 访问密码：默认为空表示无密码
+      timeout: 2s                          # Redis 命令执行的超时时间
+      connect-timeout: 2s                  # 建立 Redis 连接的超时时间
+      repositories:                        # Spring Data Redis Repository 扫描配置
+        enabled: false                     # 关闭 Repository 自动扫描（本项目未使用 Redis Repository，避免启动报错）
+  mvc:                                     # Spring MVC 行为配置
+    throw-exception-if-no-handler-found: false  # 找不到匹配的 Controller 处理器时不抛出 NoHandlerFoundException（交由静态资源与默认 404 处理，适配前端 SPA 路由）
+
+# ==================== MyBatis 配置 ====================
+mybatis:                                   # MyBatis 持久层框架配置
+  mapper-locations: classpath:mapper/*.xml # 配置 XML 映射文件位置：classpath 下 mapper 目录中的所有 xml 文件
+  type-aliases-package: com.cumt.foodreview.entity  # 实体类别名包：XML 中可直接使用类名，无需写全限定名
+  configuration:                           # MyBatis 核心行为配置
+    map-underscore-to-camel-case: true     # 开启下划线列名到驼峰属性名的自动映射（如 user_name -> userName）/78
+    jdbc-type-for-null: NULL               # 参数为 null 时使用的 JDBC 类型，避免部分数据库驱动报错
+    default-fetch-size: 100                # 单次从数据库批量抓取的记录条数
+    default-statement-timeout: 30          # SQL 语句的默认超时时间（秒）
+
+# ==================== PageHelper 分页插件配置 ====================
+pagehelper:                                # MyBatis 分页插件 PageHelper 配置
+  helper-dialect: mysql                    # 指定数据库方言为 MySQL，自动生成 LIMIT 分页语句
+  reasonable: true                         # 页码合理化：页码 <= 0 时查第一页，超过最大页时查最后一页
+  support-methods-arguments: true          # 支持从方法参数中自动识别 pageNum/pageSize 等分页参数
+  params: count=countSql                   # 允许通过参数传递自定义的 count 查询语句
+
+# ==================== 接口文档 springdoc-openapi 配置 ====================
+springdoc:                                 # 自动生成 OpenAPI 3 接口文档的配置
+  swagger-ui:                              # Swagger UI 可视化页面配置
+    path: /swagger-ui.html                 # Swagger UI 页面的访问路径
+    tags-sorter: alpha                     # 接口分组（tag）按字母顺序排序
+    operations-sorter: alpha               # 组内接口按字母顺序排序
+  api-docs:                                # OpenAPI 描述文件配置
+    path: /v3/api-docs                     # OpenAPI JSON 文档的访问路径
+
+# ==================== 应用自定义业务配置 ====================
+app:                                       # 本项目自定义的业务配置根节点
+  jwt:                                     # JWT（登录令牌）相关配置
+    secret: ${JWT_SECRET:comment-together-cumt-food-review-secret-key-2026}  # 令牌签名密钥：可用环境变量 JWT_SECRET 覆盖，生产环境必须替换为高强度密钥
+    expire-hours: ${JWT_EXPIRE_HOURS:168}  # 令牌有效期（小时）：默认 168 小时（即 7 天）
+  upload-dir: ${APP_UPLOAD_DIR:./uploads}  # 本地上传文件的存储目录：默认当前运行目录下的 uploads 文件夹
+  public-base-url: ${APP_PUBLIC_BASE_URL:} # 对外访问的基础 URL（用于拼接文件/图片的完整访问地址），默认留空
+  oss:                                     # 对象存储（如阿里云 OSS）配置，属于可选功能
+    enabled: ${OSS_ENABLED:false}          # 是否启用 OSS 存储：默认 false，即使用本地磁盘存储
+    endpoint: ${OSS_ENDPOINT:}             # OSS 服务的访问端点（Endpoint 地址）
+    access-key-id: ${OSS_ACCESS_KEY_ID:}   # OSS 访问密钥 ID
+    access-key-secret: ${OSS_ACCESS_KEY_SECRET:}  # OSS 访问密钥 Secret
+    bucket: ${OSS_BUCKET:}                 # OSS 存储桶（Bucket）名称
+    public-base-url: ${OSS_PUBLIC_BASE_URL:}      # OSS 文件的公网访问基础地址（用于拼接文件外链）
+
+# ==================== 日志配置 ====================
+logging:                                   # 日志系统配置
+  level:                                   # 各级日志器输出级别配置
+    root: INFO                             # 全局根日志级别：INFO（输出 info/warn/error）
+    com.cumt.foodreview: INFO              # 本项目业务代码的日志级别
+    org.springframework.web: WARN          # Spring Web 框架日志只输出 WARN 及以上，减少日志噪音
+  pattern:                                 # 日志输出格式配置
+    console: "%d{HH:mm:ss} %-5level %logger{36} - %msg%n"  # 控制台格式：时:分:秒 + 日志级别 + 日志器名(最多36字符) + 消息 + 换行

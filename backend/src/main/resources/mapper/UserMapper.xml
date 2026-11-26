@@ -1,0 +1,175 @@
+<?xml version="1.0" encoding="UTF-8" ?><!-- XML 声明：文档版本 1.0，字符编码 UTF-8 -->
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd"><!-- 引入 MyBatis Mapper DTD 约束，用于校验标签合法性 -->
+<!-- MyBatis 映射文件根标签：namespace 绑定 UserMapper 接口的全限定类名 -->
+<mapper namespace="com.cumt.foodreview.mapper.UserMapper">
+
+    <!-- 按用户名查询用户（登录场景用），返回完整用户实体（含密码哈希与密保信息） -->
+    <select id="findByUsername" resultType="com.cumt.foodreview.entity.User">
+        <!-- 查询用户表业务字段：主键、用户名、密码哈希、昵称、头像、角色、状态、密保问题与答案哈希 -->
+        SELECT uid, username, password, nickname, avatar, role, status,
+               security_question, security_code_hash, created_at, updated_at
+        <!-- 数据来源：用户表 -->
+        FROM app_user
+        <!-- 按用户名精确匹配 -->
+        WHERE username = #{username}
+        <!-- 最多返回一条，避免异常重复数据导致查询报错 -->
+        LIMIT 1
+    </select><!-- findByUsername 查询结束 -->
+
+    <!-- 按主键查询用户，返回完整用户实体 -->
+    <select id="findById" resultType="com.cumt.foodreview.entity.User">
+        <!-- 查询用户表业务字段：主键、用户名、密码哈希、昵称、头像、角色、状态、密保信息 -->
+        SELECT uid, username, password, nickname, avatar, role, status,
+               security_question, security_code_hash, created_at, updated_at
+        <!-- 数据来源：用户表 -->
+        FROM app_user
+        <!-- 按用户主键精确匹配 -->
+        WHERE uid = #{uid}
+        <!-- 最多返回一条记录 -->
+        LIMIT 1
+    </select><!-- findById 查询结束 -->
+
+    <!-- 插入新用户：自增主键回写到实体的 uid 字段 -->
+    <insert id="insert" parameterType="com.cumt.foodreview.entity.User"
+            useGeneratedKeys="true" keyProperty="uid">
+        <!-- 指定插入列：用户名、密码哈希、昵称、头像、角色、状态、密保问题与答案哈希 -->
+        INSERT INTO app_user (username, password, nickname, avatar, role, status,
+                              security_question, security_code_hash)
+        <!-- 对应插入值，均由实体字段传入（创建时间由数据库默认值填充） -->
+        VALUES (#{username}, #{password}, #{nickname}, #{avatar}, #{role}, #{status},
+                #{securityQuestion}, #{securityCodeHash})
+    </insert><!-- insert 语句结束 -->
+
+    <!-- 更新用户资料：仅允许正常状态（NORMAL）的账号修改昵称与头像 -->
+    <update id="updateProfile">
+        <!-- 更新目标表：用户表 -->
+        UPDATE app_user
+        <!-- 设置新昵称与新头像地址 -->
+        SET nickname = #{nickname},
+            avatar = #{avatar},
+            <!-- 同步刷新更新时间 -->
+            updated_at = NOW()
+        <!-- 按用户主键定位记录 -->
+        WHERE uid = #{uid}
+          <!-- 仅状态为 NORMAL 的账号允许修改，封禁或注销账号不生效 -->
+          AND status = 'NORMAL'
+    </update><!-- updateProfile 语句结束 -->
+
+    <!-- 更新用户密码：写入新的密码哈希，仅正常状态账号生效 -->
+    <update id="updatePassword">
+        <!-- 更新目标表：用户表 -->
+        UPDATE app_user
+        <!-- 设置新的密码哈希 -->
+        SET password = #{password},
+            <!-- 同步刷新更新时间 -->
+            updated_at = NOW()
+        <!-- 按用户主键定位记录 -->
+        WHERE uid = #{uid}
+          <!-- 仅状态为 NORMAL 的账号允许修改密码 -->
+          AND status = 'NORMAL'
+    </update><!-- updatePassword 语句结束 -->
+
+    <!-- 账号注销（匿名化）：清除个人隐私信息，保留用户记录用于历史数据关联 -->
+    <update id="anonymize">
+        <!-- 更新目标表：用户表 -->
+        UPDATE app_user
+        <!-- 将用户名替换为匿名化后的新用户名 -->
+        SET username = #{username},
+            <!-- 将密码替换为随机生成的哈希 -->
+            password = #{password},
+            <!-- 昵称统一改为匿名用户 -->
+            nickname = '匿名用户',
+            <!-- 清空头像地址 -->
+            avatar = NULL,
+            <!-- 状态标记为已匿名化 -->
+            status = 'ANONYMIZED',
+            <!-- 清空密保问题 -->
+            security_question = NULL,
+            <!-- 清空密保答案哈希 -->
+            security_code_hash = NULL,
+            <!-- 刷新更新时间 -->
+            updated_at = NOW()
+        <!-- 按用户主键定位记录 -->
+        WHERE uid = #{uid}
+          <!-- 仅允许注销普通用户角色，管理员账号不可被匿名化 -->
+          AND role = 'USER'
+    </update><!-- anonymize 语句结束 -->
+
+    <!-- 物理删除用户记录：仅允许删除普通用户角色 -->
+    <delete id="deleteById">
+        <!-- 从用户表删除记录 -->
+        DELETE FROM app_user
+        <!-- 按用户主键定位 -->
+        WHERE uid = #{uid}
+          <!-- 仅允许删除 USER 角色，防止误删管理员 -->
+          AND role = 'USER'
+    </delete><!-- deleteById 语句结束 -->
+
+    <!-- 后台用户分页列表：返回 UserVO，附带发帖数与评论数统计 -->
+    <select id="selectUserPage" resultType="com.cumt.foodreview.dto.UserVO">
+        <!-- 查询用户基础字段：主键、用户名、昵称、头像、角色、状态、创建时间 -->
+        SELECT u.uid, u.username, u.nickname, u.avatar, u.role, u.status, u.created_at,
+               <!-- 子查询统计该用户未删除的帖子数量，别名 post_count -->
+               (SELECT COUNT(*) FROM post p WHERE p.uid = u.uid AND p.deleted = 0) AS post_count,
+               <!-- 子查询统计该用户未删除的评论数量，别名 comment_count -->
+               (SELECT COUNT(*) FROM comment c WHERE c.uid = u.uid AND c.deleted = 0) AS comment_count
+        <!-- 主表：用户表，别名 u -->
+        FROM app_user u
+        <!-- 仅查询普通用户角色，排除管理员 -->
+        WHERE u.role = 'USER'
+        <!-- 关键词非空时追加模糊过滤 -->
+        <if test="keyword != null and keyword != ''">
+            <!-- 用户名模糊匹配关键词 -->
+            AND (u.username LIKE CONCAT('%', #{keyword}, '%')
+                 <!-- 或昵称模糊匹配关键词 -->
+                 OR u.nickname LIKE CONCAT('%', #{keyword}, '%'))
+        </if>
+        <!-- 根据排序参数动态拼接 ORDER BY 子句 -->
+        <choose>
+            <!-- 排序 name：按 GBK 编码转换后的昵称排序，实现中文按拼音顺序排列 -->
+            <when test="sort == 'name'">
+                ORDER BY CONVERT(u.nickname USING gbk) ASC, u.uid ASC
+            </when>
+            <!-- 默认排序：按用户主键升序（即注册先后顺序） -->
+            <otherwise>
+                ORDER BY u.uid ASC
+            </otherwise>
+        </choose>
+    </select><!-- selectUserPage 查询结束 -->
+
+    <!-- 查询全部用户用于 Excel 导出（不分页），支持关键词过滤 -->
+    <select id="selectAllForExport" resultType="com.cumt.foodreview.dto.UserVO">
+        <!-- 查询用户基础字段：主键、用户名、昵称、头像、角色、状态、创建时间 -->
+        SELECT u.uid, u.username, u.nickname, u.avatar, u.role, u.status, u.created_at,
+               <!-- 子查询统计该用户未删除的帖子数量，别名 post_count -->
+               (SELECT COUNT(*) FROM post p WHERE p.uid = u.uid AND p.deleted = 0) AS post_count,
+               <!-- 子查询统计该用户未删除的评论数量，别名 comment_count -->
+               (SELECT COUNT(*) FROM comment c WHERE c.uid = u.uid AND c.deleted = 0) AS comment_count
+        <!-- 主表：用户表，别名 u -->
+        FROM app_user u
+        <!-- 仅导出普通用户角色 -->
+        WHERE u.role = 'USER'
+        <!-- 关键词非空时追加模糊过滤 -->
+        <if test="keyword != null and keyword != ''">
+            <!-- 用户名模糊匹配关键词 -->
+            AND (u.username LIKE CONCAT('%', #{keyword}, '%')
+                 <!-- 或昵称模糊匹配关键词 -->
+                 OR u.nickname LIKE CONCAT('%', #{keyword}, '%'))
+        </if>
+        <!-- 按用户主键升序排列，保证导出顺序稳定 -->
+        ORDER BY u.uid ASC
+    </select><!-- selectAllForExport 查询结束 -->
+
+    <!-- 统计普通用户总数（后台统计用） -->
+    <select id="countUsers" resultType="long">
+        <!-- 统计 USER 角色的用户数量 -->
+        SELECT COUNT(*) FROM app_user WHERE role = 'USER'
+    </select><!-- countUsers 查询结束 -->
+
+    <!-- 按用户名统计数量：注册时用于查重，判断用户名是否已被占用 -->
+    <select id="countByUsername" resultType="long">
+        <!-- 统计指定用户名的记录数 -->
+        SELECT COUNT(*) FROM app_user WHERE username = #{username}
+    </select><!-- countByUsername 查询结束 -->
+
+</mapper><!-- mapper 根标签结束 -->

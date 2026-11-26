@@ -1,0 +1,13 @@
+# 可选：本机安装 Redis 后，使用 --spring.profiles.active=redis 启动，
+# 即可将 Spring Cache 从 Caffeine 切换为 Redis（用于多实例部署）。
+spring:
+  cache:
+    type: redis
+    redis:
+      time-to-live: 120s
+      cache-null-values: false
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}

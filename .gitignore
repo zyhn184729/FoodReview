@@ -1,0 +1,30 @@
+# Java / Maven
+backend/target/
+*.class
+*.log
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+
+# Runtime data
+backend/uploads/*
+!backend/uploads/.gitkeep
+
+# Local tooling / verification
+.tools/
+.screenshots/
+*.local
+
+# IDE
+.idea/
+*.iml
+.vscode/
+.settings/
+.project
+.classpath
+
+# OS
+Thumbs.db
+.DS_Store

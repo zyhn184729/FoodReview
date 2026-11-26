@@ -1,0 +1,120 @@
+<?xml version="1.0" encoding="UTF-8" ?> <!-- XML 声明：指定文档版本 1.0、编码为 UTF-8 -->
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd"> <!-- 引入 MyBatis Mapper 3.0 的 DTD 约束，用于校验标签书写是否合法 -->
+<mapper namespace="com.cumt.foodreview.mapper.CommentMapper"> <!-- Mapper 根标签：namespace 必须与 CommentMapper 接口的全限定名一致，MyBatis 据此将 SQL 语句绑定到接口方法 -->
+
+    <insert id="insert" parameterType="com.cumt.foodreview.entity.Comment" useGeneratedKeys="true" keyProperty="cid"> <!-- 新增评论：id 对应接口方法 insert，parameterType 指定入参类型，并开启自增主键回填 -->
+        INSERT INTO comment (pid, uid, content, deleted) <!-- 向 comment 表插入记录，指定列：所属帖子 pid、评论人 uid、评论内容 content、逻辑删除标记 deleted -->
+        VALUES (#{pid}, #{uid}, #{content}, 0) <!-- 插入对应值：deleted 固定为 0 表示新评论未删除；#{} 为预编译占位符，可防止 SQL 注入 -->
+    </insert> <!-- insert 语句结束 -->
+
+    <select id="findById" resultType="com.cumt.foodreview.entity.Comment"> <!-- 按主键查询评论实体：id 对应接口方法 findById，resultType 指定结果映射为 Comment 实体 -->
+        SELECT cid, pid, uid, content, deleted, created_at <!-- 查询评论的全部基础字段（含逻辑删除标记与创建时间） -->
+        FROM comment <!-- 查询的数据表为 comment -->
+        WHERE cid = #{cid} <!-- 过滤条件：评论主键 cid 等于入参 cid -->
+    </select> <!-- select 语句结束 -->
+
+    <sql id="commentColumns"> <!-- 公共 SQL 片段：抽取评论视图的字段列表，供其他语句通过 include 复用，避免重复书写 -->
+        c.cid, c.pid, c.uid, c.content, c.created_at, <!-- 评论表 c 的基础字段：主键、帖子 id、用户 id、内容、创建时间 -->
+        u.nickname AS author_name, u.avatar AS author_avatar, u.status AS author_status <!-- 用户表 u 的字段：昵称、头像、账号状态，分别别名为 author_name、author_avatar、author_status 以映射到 CommentVO -->
+    </sql> <!-- SQL 片段定义结束 -->
+
+    <select id="selectVOById" resultType="com.cumt.foodreview.dto.CommentVO"> <!-- 按主键查询评论视图对象：id 对应接口方法 selectVOById，结果映射为 CommentVO -->
+        SELECT <include refid="commentColumns"/> <!-- 引用 commentColumns 片段，查询评论字段及作者信息 -->
+        FROM comment c <!-- 查询 comment 表并取别名 c -->
+        JOIN app_user u ON c.uid = u.uid <!-- 内连接 app_user 表（别名 u），按 uid 关联出评论作者信息 -->
+        WHERE c.cid = #{cid} <!-- 过滤条件：评论主键 cid 等于入参 cid -->
+    </select> <!-- select 语句结束 -->
+
+    <select id="selectByPid" resultType="com.cumt.foodreview.dto.CommentVO"> <!-- 查询某帖子下的评论列表：id 对应接口方法 selectByPid，结果映射为 CommentVO -->
+        SELECT <include refid="commentColumns"/> <!-- 引用 commentColumns 片段，查询评论字段及作者信息 -->
+        FROM comment c <!-- 查询 comment 表并取别名 c -->
+        JOIN app_user u ON c.uid = u.uid <!-- 内连接 app_user 表，按 uid 关联出评论作者信息 -->
+        WHERE c.pid = #{pid} AND c.deleted = 0 <!-- 过滤条件：帖子 id 等于入参 pid，且评论未被逻辑删除 -->
+        ORDER BY c.created_at ASC, c.cid ASC <!-- 按创建时间升序、cid 升序排序，保证评论区按发表先后展示 -->
+    </select> <!-- select 语句结束 -->
+
+    <select id="selectMine" resultType="com.cumt.foodreview.dto.MyCommentVO"> <!-- 查询当前用户发布的评论（我的评论）：id 对应接口方法 selectMine，结果映射为 MyCommentVO -->
+        SELECT c.cid, c.pid, p.title AS post_title, c.content, c.created_at <!-- 查询评论基础字段，并将帖子标题别名为 post_title 一并返回 -->
+        FROM comment c <!-- 查询 comment 表并取别名 c -->
+        JOIN post p ON c.pid = p.pid <!-- 内连接 post 表（别名 p），按 pid 关联出评论所属帖子的信息 -->
+        WHERE c.uid = #{uid} <!-- 过滤条件：评论人 uid 等于入参 uid -->
+          AND c.deleted = 0 <!-- 且评论未被逻辑删除 -->
+          AND p.deleted = 0 <!-- 且所属帖子未被逻辑删除 -->
+        ORDER BY c.created_at DESC, c.cid DESC <!-- 按创建时间倒序、cid 倒序排序，最新评论排在最前 -->
+    </select> <!-- select 语句结束 -->
+
+    <select id="selectByUid" resultType="com.cumt.foodreview.dto.CommentVO"> <!-- 按用户 id 查询其有效评论列表：id 对应接口方法 selectByUid，结果映射为 CommentVO -->
+        SELECT <include refid="commentColumns"/> <!-- 引用 commentColumns 片段，查询评论字段及作者信息 -->
+        FROM comment c <!-- 查询 comment 表并取别名 c -->
+        JOIN app_user u ON c.uid = u.uid <!-- 内连接 app_user 表，按 uid 关联出评论作者信息 -->
+        JOIN post p ON c.pid = p.pid <!-- 内连接 post 表，按 pid 关联出评论所属帖子（用于过滤已删除帖子下的评论） -->
+        WHERE c.uid = #{uid} AND c.deleted = 0 AND p.deleted = 0 <!-- 过滤条件：属于该用户、评论未删除且帖子未删除 -->
+        ORDER BY c.created_at DESC, c.cid DESC <!-- 按创建时间倒序、cid 倒序排序，最新评论排在最前 -->
+    </select> <!-- select 语句结束 -->
+
+    <select id="selectAdminPage" resultType="com.cumt.foodreview.dto.AdminCommentVO"> <!-- 后台评论查询（含筛选条件）：id 对应接口方法 selectAdminPage，结果映射为 AdminCommentVO -->
+        SELECT c.cid, c.pid, c.uid, c.content, c.created_at, <!-- 查询评论表 c 的基础字段 -->
+               u.nickname AS author_name, u.avatar AS author_avatar, u.status AS author_status, <!-- 查询作者昵称、头像、账号状态（后台可据此标记被封禁用户） -->
+               p.title AS post_title <!-- 查询评论所属帖子的标题，别名为 post_title -->
+        FROM comment c <!-- 查询 comment 表并取别名 c -->
+        JOIN app_user u ON c.uid = u.uid <!-- 内连接 app_user 表，按 uid 关联出评论作者信息 -->
+        JOIN post p ON c.pid = p.pid <!-- 内连接 post 表，按 pid 关联出评论所属帖子信息 -->
+        WHERE c.deleted = 0 <!-- 过滤条件：评论未被逻辑删除 -->
+          AND p.deleted = 0 <!-- 且所属帖子未被逻辑删除 -->
+        <if test="pid != null"> <!-- 动态 SQL：当入参 pid 不为空时追加该条件（支持按帖子筛选评论） -->
+            AND c.pid = #{pid} <!-- 追加过滤条件：评论所属帖子 id 等于入参 pid -->
+        </if> <!-- if 动态标签结束 -->
+        <if test="keyword != null and keyword != ''"> <!-- 动态 SQL：当关键字 keyword 非空时追加模糊搜索条件 -->
+            AND (c.content LIKE CONCAT('%', #{keyword}, '%') <!-- 匹配条件一：评论内容包含关键字 -->
+                 OR u.nickname LIKE CONCAT('%', #{keyword}, '%') <!-- 匹配条件二：作者昵称包含关键字 -->
+                 OR p.title LIKE CONCAT('%', #{keyword}, '%') <!-- 匹配条件三：所属帖子标题包含关键字 -->
+                 OR CAST(c.cid AS CHAR) LIKE CONCAT('%', #{keyword}, '%')) <!-- 匹配条件四：将评论 id 转为字符串后匹配关键字（方便按编号搜索） -->
+        </if> <!-- if 动态标签结束 -->
+        ORDER BY c.cid ASC <!-- 按评论 id 升序排序，后台列表按编号顺序展示 -->
+    </select> <!-- select 语句结束 -->
+
+    <select id="selectAllForExport" resultType="com.cumt.foodreview.dto.AdminCommentVO"> <!-- 导出全部评论查询（不分页）：id 对应接口方法 selectAllForExport，结果映射为 AdminCommentVO -->
+        SELECT c.cid, c.pid, c.uid, c.content, c.created_at, <!-- 查询评论表 c 的基础字段 -->
+               u.nickname AS author_name, u.avatar AS author_avatar, u.status AS author_status, <!-- 查询作者昵称、头像、账号状态 -->
+               p.title AS post_title <!-- 查询评论所属帖子的标题，别名为 post_title -->
+        FROM comment c <!-- 查询 comment 表并取别名 c -->
+        JOIN app_user u ON c.uid = u.uid <!-- 内连接 app_user 表，按 uid 关联出评论作者信息 -->
+        JOIN post p ON c.pid = p.pid <!-- 内连接 post 表，按 pid 关联出评论所属帖子信息 -->
+        WHERE c.deleted = 0 <!-- 过滤条件：评论未被逻辑删除 -->
+          AND p.deleted = 0 <!-- 且所属帖子未被逻辑删除 -->
+        <if test="pid != null"> <!-- 动态 SQL：当入参 pid 不为空时追加该条件（支持按帖子筛选导出） -->
+            AND c.pid = #{pid} <!-- 追加过滤条件：评论所属帖子 id 等于入参 pid -->
+        </if> <!-- if 动态标签结束 -->
+        <if test="keyword != null and keyword != ''"> <!-- 动态 SQL：当关键字 keyword 非空时追加模糊搜索条件 -->
+            AND (c.content LIKE CONCAT('%', #{keyword}, '%') <!-- 匹配条件一：评论内容包含关键字 -->
+                 OR u.nickname LIKE CONCAT('%', #{keyword}, '%') <!-- 匹配条件二：作者昵称包含关键字 -->
+                 OR p.title LIKE CONCAT('%', #{keyword}, '%') <!-- 匹配条件三：所属帖子标题包含关键字 -->
+                 OR CAST(c.cid AS CHAR) LIKE CONCAT('%', #{keyword}, '%')) <!-- 匹配条件四：将评论 id 转为字符串后匹配关键字 -->
+        </if> <!-- if 动态标签结束 -->
+        ORDER BY c.cid ASC <!-- 按评论 id 升序排序，保证导出数据的顺序稳定 -->
+    </select> <!-- select 语句结束 -->
+
+    <update id="softDeleteOwn"> <!-- 用户删除自己的评论（逻辑删除）：id 对应接口方法 softDeleteOwn -->
+        UPDATE comment SET deleted = 1 <!-- 将逻辑删除标记置为 1，而非物理删除记录 -->
+        WHERE cid = #{cid} AND uid = #{uid} AND deleted = 0 <!-- 仅当评论属于该用户且当前未删除时才更新（防止越权删除他人评论） -->
+    </update> <!-- update 语句结束 -->
+
+    <update id="softDeleteAdmin"> <!-- 管理员删除任意评论（逻辑删除）：id 对应接口方法 softDeleteAdmin -->
+        UPDATE comment SET deleted = 1 <!-- 将逻辑删除标记置为 1 -->
+        WHERE cid = #{cid} AND deleted = 0 <!-- 按主键更新，且仅处理尚未删除的评论（保证操作幂等） -->
+    </update> <!-- update 语句结束 -->
+
+    <update id="softDeleteByPid"> <!-- 帖子被删除时级联逻辑删除其下所有评论：id 对应接口方法 softDeleteByPid -->
+        UPDATE comment SET deleted = 1 <!-- 将逻辑删除标记置为 1 -->
+        WHERE pid = #{pid} AND deleted = 0 <!-- 匹配该帖子下所有未删除的评论 -->
+    </update> <!-- update 语句结束 -->
+
+    <select id="countAll" resultType="long"> <!-- 统计全部有效评论数量：id 对应接口方法 countAll，结果类型为 long -->
+        SELECT COUNT(*) FROM comment WHERE deleted = 0 <!-- 统计 comment 表中未被逻辑删除的记录总数 -->
+    </select> <!-- select 语句结束 -->
+
+    <select id="countByUid" resultType="long"> <!-- 统计某用户的有效评论数量：id 对应接口方法 countByUid，结果类型为 long -->
+        SELECT COUNT(*) FROM comment WHERE uid = #{uid} AND deleted = 0 <!-- 统计该用户名下未被逻辑删除的评论数 -->
+    </select> <!-- select 语句结束 -->
+
+</mapper> <!-- mapper 根标签结束，XML 文档到此结束 -->
