@@ -68,7 +68,7 @@ FoodReview/
 │   ├── src/views/            # 页面（含 admin/ 子目录）
 │   └── vite.config.js        # 开发代理 /api、/uploads、/ws → 8080
 ├── sql/                      # 建表、种子数据、增量迁移脚本
-├── deploy/nginx.conf         # 可选 Nginx 生产配置
+├── deploy/nginx.conf         # Nginx 生产配置
 └── docs/                     # Postman 接口集合与页面截图
 ```
 
@@ -80,7 +80,7 @@ FoodReview/
 - Node.js 18+（仅前端开发/重新构建时需要）
 - Redis（可选，用于多实例共享缓存）
 
-## 快速开始
+## 依托该开源源码简单应用
 
 ### 1. 初始化数据库
 
@@ -107,35 +107,17 @@ mvn package -DskipTests
 java -jar target/comment-together.jar
 ```
 
-### 3. 前端开发（可选）
+### 3. 前端
 
 ```bash
 cd frontend
 npm install
-npm run dev        # http://localhost:5173，自动代理到后端 8080
+npm run dev       
 npm run build      # 生成 dist/
 ```
 
 开发模式下 Vite 会代理 `/api`、`/uploads` 和 `/ws`。若修改了前端并希望由后端单 JAR 提供新页面，将 `frontend/dist/` 中的内容复制到 `backend/src/main/resources/static/`，再重新构建后端。
 
-### 4. 访问
-
-| 入口 | 地址 |
-| --- | --- |
-| 用户端首页 | <http://localhost:8080/> |
-| 管理端登录 | <http://localhost:8080/#/admin/login> |
-| 接口文档（Swagger UI） | <http://localhost:8080/swagger-ui.html> |
-| OpenAPI JSON | <http://localhost:8080/v3/api-docs> |
-| 健康检查 | <http://localhost:8080/api/health> |
-
-演示账号（来自 `sql/02_seed.sql`，**生产环境务必修改**）：
-
-| 角色 | 用户名 | 密码 |
-| --- | --- | --- |
-| 管理员 | `admin` | `admin123` |
-| 普通用户 | `xiaoyu` | `123456` |
-
-示例用户的自定义密保码为 `cumt2026`，其余示例用户密码同为 `123456`。
 
 ## 配置说明
 
